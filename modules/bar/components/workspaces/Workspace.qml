@@ -26,7 +26,7 @@ Item {
     property string occupiedLabel
     property string label
 
-    // wlr-foreign-toplevel exposes no cluster membership, so this is the
+    // wlr-foreign-toplevel exposes no workspace membership, so this is the
     // output's toplevels (see Compositor.getWindowsByWorkspaceId).
     readonly property var toplevels: Compositor.getWindowsByWorkspaceId(ws)
     readonly property bool isOccupied: toplevels.length > 0

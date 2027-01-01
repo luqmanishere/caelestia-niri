@@ -15,8 +15,8 @@ StyledClippingRect {
     required property ShellScreen screen
     required property bool fullscreen
 
-    // Halley has no special workspaces; clusters are the workspaces and
-    // Field mode (no active cluster) is a normal state, not an error.
+    // Halley has no special workspaces; its numbered workspaces are the
+    // workspaces, and each output always shows exactly one of them.
     readonly property bool onSpecial: false
     readonly property var monitor: Compositor.monitorFor(screen)
     readonly property var screenSets: {
@@ -33,15 +33,19 @@ StyledClippingRect {
     readonly property int shown: Math.max(1, Config.bar.workspaces.shown)
 
     readonly property var wsIds: {
-        // Per-cluster occupancy is not exposed over wlr-foreign-toplevel
-        // (Toplevel carries owning output, not cluster membership), so
-        // showUnoccupied cannot filter and shows everything.
-        const sets = screenSets;
+        // Per-workspace occupancy is not exposed over wlr-foreign-toplevel
+        // (Toplevel carries owning output, not workspace membership), so
+        // showUnoccupied cannot filter there. On Halley the normalized
+        // `hidden` flag (empty and not showing; there is no such flag on
+        // Niri) lets it drop those numbered workspaces when unoccupied
+        // ones are not shown; with showUnoccupied the full fixed set shows.
+        const sets = screenSets.filter(w => Config.bar.workspaces.showUnoccupied || !w.hidden);
         if (sets.length === 0)
             return [];
         const currentIdx = sets.findIndex(w => w.id === activeWsId);
-        // Field mode has no active cluster; anchor the window at the start
-        // instead of blanking the bar.
+        // Defensive only: each output always has an active workspace, so a
+        // missing anchor means pre-snapshot; anchor at the start instead of
+        // blanking the bar.
         const anchor = currentIdx < 0 ? 0 : currentIdx;
         const end = CUtils.clamp(anchor + 1, Math.min(shown, sets.length), sets.length);
         const start = Math.max(0, end - shown);

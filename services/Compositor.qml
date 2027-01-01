@@ -9,13 +9,15 @@ pragma ComponentBehavior: Bound
 // which advertises both — speak. Everything here is normalized so consumers
 // never branch on the backend:
 //
-//   workspace: { id: string, name: string, active: bool, outputs: [string], raw: var }
+//   workspace: { id: string, name: string, active: bool, urgent: bool, hidden: bool, outputs: [string], raw: var }
 //   window:    { title: string, appId: string, fullscreen: bool, focused: bool, raw: var }
 //   monitor:   { name: string, screen: ShellScreen, focused: bool, activeWorkspace: { id: string } | null }
 //
-// Field mode (Halley: no active cluster) is a normal state: activeWorkspace is
-// null and per-cluster window lists degrade to that output's toplevels, since
-// the wlr protocol exposes owning output but not cluster membership.
+// Halley: each output always shows exactly one numbered workspace (ids are
+// persistent "OUTPUT:N"; names may repeat across outputs, so key on id).
+// activeWorkspace is null only before the first snapshot, and per-workspace
+// window lists degrade to that output's toplevels, since the wlr protocol
+// exposes owning output but not workspace membership.
 
 import QtQuick
 import Quickshell
@@ -33,6 +35,8 @@ Singleton {
             id: String(w.id),
             name: w.name ?? String(w.id),
             active: !!(w.is_active || w.is_focused),
+            urgent: !!w.is_urgent,
+            hidden: false,
             outputs: w.output ? [w.output] : [],
             raw: w
         };
@@ -42,8 +46,12 @@ Singleton {
         const screens = w.projection?.screens ?? [];
         return {
             id: w.id,
-            name: w.name ?? w.id,
+            name: w.name || w.id,
             active: !!w.active,
+            urgent: !!w.urgent,
+            // Quickshell maps ext-workspace-v1 `hidden` (empty, not showing)
+            // to shouldDisplay == false; there is no `hidden` QML property.
+            hidden: w.shouldDisplay === false,
             outputs: screens.map(s => s.name),
             raw: w
         };
@@ -93,7 +101,8 @@ Singleton {
     readonly property string focusedMonitorName: focusedScreen?.name ?? ""
 
     // Niri-shaped monitor object so per-monitor consumers keep working.
-    // Field mode yields activeWorkspace: null (deliberate).
+    // activeWorkspace is null only before the first snapshot (each output
+    // always shows one workspace on both backends thereafter).
     function monitorFor(screen: ShellScreen): var {
         if (!screen)
             return null;
@@ -108,7 +117,7 @@ Singleton {
         };
     }
 
-    // --- workspaces (Niri workspaces / Halley clusters, slot-ordered) ---
+    // --- workspaces (Niri workspaces / Halley numbered workspaces) ---
 
     function sortedWindowsets(screen: ShellScreen): var {
         if (root.backend === "niri") {
@@ -173,7 +182,7 @@ Singleton {
         return Halley.toplevelsForScreen(screen).map(normHalleyWin);
     }
 
-    // No cluster membership over wlr-foreign-toplevel: approximated by output.
+    // No workspace membership over wlr-foreign-toplevel: approximated by output.
     function getWindowsByWorkspaceId(id: string): var {
         if (root.backend === "niri")
             return Niri.getWindowsByWorkspaceId(id).map(normNiriWin);

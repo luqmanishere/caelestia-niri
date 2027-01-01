@@ -1,21 +1,28 @@
 // Halley compositor service.
 //
 // Backend: generic Wayland protocols, no compositor-specific IPC.
-//   - Clusters (workspaces): ext-workspace-v1 via Quickshell.WindowManager.
-//     One workspace group per mapped output, one workspace per cluster
-//     (including empty ones). Field mode = no workspace active on that output.
-//     See Halley's docs/ext-workspace-v1.md: capabilities are activate|deactivate
-//     only; create/remove/assign are ignored; activate is idempotent.
+//   - Workspaces: ext-workspace-v1 via Quickshell.WindowManager.
+//     One workspace group per mapped output, one numbered workspace per
+//     output (10 by default, including empty ones); each output always shows
+//     exactly one workspace. Ids are persistent "OUTPUT:N"; names are
+//     separate, configurable and may repeat across outputs, so lookups key
+//     on id, never name. See Halley's docs/ext-workspace-v1.md: capabilities
+//     are activate only; deactivate/remove/assign/create are ignored;
+//     activate is idempotent. Empty non-showing workspaces are `hidden`
+//     (Quickshell exposes that as shouldDisplay == false); attention ones
+//     are `urgent`.
 //   - Windows (toplevels): zwlr-foreign-toplevel-management-v1 via
-//     Quickshell.Wayland.ToplevelManager. Includes collapsed nodes and windows
-//     in inactive clusters; output association = owning monitor.
+//     Quickshell.Wayland.ToplevelManager. Includes windows on inactive
+//     workspaces; output association = owning monitor. Minimize requests
+//     are refused by Halley, so there is no minimize toggle here.
 //
 // Known gaps vs the Niri backend this replaces (kept as services/Niri.qml for
 // reference):
-//   - The wlr protocol exposes no cluster membership, geometry, floating or
-//     pid/class details, so per-workspace window lists are approximated by
-//     output (Toplevel.screens) and Details/at-size consumers have no source.
-//   - No numbered workspaces and no move-window-to-workspace over the protocol.
+//   - The wlr protocol exposes no workspace membership, geometry, floating
+//     or pid/class details, so per-workspace window lists are approximated
+//     by output (Toplevel.screens) and Details/at-size consumers have no
+//     source.
+//   - No move-window-to-workspace over the protocol.
 //   - No keyboard-layout source; caps/num lock consumers are unserved.
 
 pragma Singleton
@@ -35,20 +42,21 @@ Singleton {
     readonly property var activeToplevel: ToplevelManager.activeToplevel
     readonly property bool hasFullscreen: toplevels.some(t => t.fullscreen) ?? false
 
-    // --- Workspaces = Halley clusters (ext-workspace-v1) ---
+    // --- Workspaces = Halley numbered workspaces (ext-workspace-v1) ---
 
     readonly property var workspaces: WindowManager.windowsets ?? []
     readonly property var focusedWorkspace: workspaces.find(w => w.active) ?? null
     readonly property string activeWsId: focusedWorkspace?.id ?? ""
 
     // Screen holding the active toplevel; falls back to the first screen.
-    // Halley is per-output Field-first, so there is no global focused output
-    // beyond this heuristic.
+    // Each output always shows one workspace, so there is no global focused
+    // output beyond this heuristic (focusedWorkspace is any output's active
+    // workspace; per-screen lookups go through workspaceForScreen).
     readonly property var focusedScreen: activeToplevel?.screens[0] ?? Screens.screens[0] ?? null
     readonly property string focusedMonitorName: focusedScreen?.name ?? ""
 
-    // Niri-shape compat: Halley reports no persistent numeric index, so idx
-    // is the slot order (coordinates[0]) used for display ordering only.
+    // coordinates[0] is the 0-based workspace number; ordering by it is the
+    // display order within the output's group.
     function sortedWindowsets(screen: ShellScreen): var {
         const sets = screen ? (WindowManager.screenProjection(screen)?.windowsets ?? []) : [...workspaces];
         return [...sets].sort((a, b) => (a.coordinates[0] ?? 0) - (b.coordinates[0] ?? 0));
@@ -62,8 +70,8 @@ Singleton {
 
     // Map a ShellScreen to a Niri-shaped "monitor" object so per-monitor
     // consumers keep working: { name, focused, activeWorkspace: { id } }.
-    // Field mode yields activeWorkspace: null (deliberate, matches the
-    // protocol expressing it by clearing every active bit in the group).
+    // An output always shows exactly one workspace, so activeWorkspace is
+    // null only defensively, before the first ext-workspace snapshot.
     function monitorFor(screen: ShellScreen): var {
         if (!screen)
             return null;
@@ -90,17 +98,10 @@ Singleton {
         return true;
     }
 
-    function deactivateWorkspace(ws: var): bool {
-        const target = typeof ws === "string" ? findWorkspace(ws) : ws;
-        if (!target || !target.canDeactivate)
-            return false;
-        target.deactivate();
-        return true;
-    }
-
-    // Halley has no numbered workspaces; scroll cycles the screen's clusters
-    // in slot order with wrap. From Field mode, "down" enters the first
-    // cluster and "up" the last.
+    // Scroll cycles the screen's numbered workspaces in number order with
+    // wrap. No deactivate counterpart: Halley advertises activate only, and
+    // an output always shows exactly one workspace.
+    // The idx < 0 fallback is defensive only (pre-snapshot).
     function switchToWorkspaceUpDown(direction: string, screen: ShellScreen): bool {
         const sets = sortedWindowsets(screen ?? focusedScreen);
         if (sets.length === 0)
@@ -122,8 +123,8 @@ Singleton {
         return toplevels.filter(t => !t.screens || t.screens.length === 0 || t.screens.indexOf(screen) !== -1);
     }
 
-    // The protocol exposes no cluster membership, only owning output, so this
-    // approximates "windows of workspace" by the workspace's output(s).
+    // The protocol exposes no workspace membership, only owning output, so
+    // this approximates "windows of workspace" by the workspace's output(s).
     function getWindowsByWorkspaceId(id: string): var {
         const ws = findWorkspace(id);
         const screens = ws?.projection?.screens ?? ws?.screens ?? [];
@@ -162,16 +163,6 @@ Singleton {
         if (!t)
             return false;
         t.fullscreen = !t.fullscreen;
-        return true;
-    }
-
-    function toggleMinimized(toplevel: var): bool {
-        const t = toplevel ?? activeToplevel;
-        if (!t)
-            return false;
-        // Minimized == collapsed node on Halley; restoring also switches to
-        // its cluster/Field and brings it into view.
-        t.minimized = !t.minimized;
         return true;
     }
 

@@ -78,7 +78,7 @@ ColumnLayout {
     function handleWheel(y: real, angleDelta: point): void {
         const ch = childAt(width / 2, y) as EntryWrapper;
         if (ch?.entryId === "workspaces" && Config.bar.scrollActions.workspaces) {
-            // Cluster scroll: cycle this screen's clusters in slot order.
+            // Workspace scroll: cycle this screen's workspaces in number order.
             Compositor.switchToWorkspaceUpDown(angleDelta.y > 0 ? "down" : "up", screen);
         } else if (y < screen.height / 2 && Config.bar.scrollActions.volume) {
             // Volume scroll on top half
