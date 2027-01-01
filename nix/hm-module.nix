@@ -6,7 +6,11 @@ self: {
 }: let
   inherit (pkgs.stdenv.hostPlatform) system;
 
-  cli-default = self.inputs.caelestia-cli.packages.${system}.default;
+  # Upstream pname ("caelestia-cli") differs from its pyproject name ("caelestia"),
+  # so nixpkgs' pythonMetadataCheckPhase fails; skip that check.
+  cli-default = self.inputs.caelestia-cli.packages.${system}.default.overrideAttrs {
+    dontCheckPythonMetadata = true;
+  };
   shell-default = self.packages.${system}.with-cli;
 
   cfg = config.programs.caelestia;

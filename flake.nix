@@ -36,6 +36,11 @@
 
     packages = eachSystem (system: let
       pkgs = pkgsOf.${system};
+      # Upstream pname ("caelestia-cli") differs from its pyproject name ("caelestia"),
+      # so nixpkgs' pythonMetadataCheckPhase fails; skip that check.
+      cli = inputs.caelestia-cli.packages.${system}.default.overrideAttrs {
+        dontCheckPythonMetadata = true;
+      };
     in rec {
       caelestia-shell = pkgs.callPackage ./nix {
         rev = self.rev or self.dirtyRev;
@@ -44,11 +49,11 @@
           withX11 = false;
           withI3 = false;
         };
-        caelestia-cli = inputs.caelestia-cli.packages.${system}.default;
+        caelestia-cli = cli;
         m3shapes = inputs.m3shapes.packages.${system}.default;
       };
       with-cli = caelestia-shell.override {withCli = true;};
-      caelestia-cli = inputs.caelestia-cli.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      caelestia-cli = cli;
       debug = caelestia-shell.override {debug = true;};
       default = caelestia-shell;
     });
@@ -61,7 +66,7 @@
       in
         mkShell {
           inputsFrom = [shell shell.plugin shell.extras];
-          packages = with pkgs; [clazy material-symbols rubik nerd-fonts.caskaydia-cove inputs.caelestia-cli.packages.${pkgs.stdenv.hostPlatform.system}.default];
+          packages = with pkgs; [clazy material-symbols rubik nerd-fonts.caskaydia-cove self.packages.${system}.caelestia-cli];
           CAELESTIA_XKB_RULES_PATH = "${pkgs.xkeyboard-config}/share/xkeyboard-config-2/rules/base.lst";
         };
     });
